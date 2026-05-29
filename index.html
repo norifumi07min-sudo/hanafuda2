@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>花札 こいこい (Step 6)</title>
+  <style>
+    /* 全体の基本設定 */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      height: 100%;
+    }
+    body {
+      font-family: sans-serif;
+      background-color: #2e8b57; /* 落ち着いた緑色のマット */
+      color: #333;
+      height: 100dvh; /* スマホのアドレスバーの伸縮に対応する動的な高さ */
+      display: flex;
+      flex-direction: column;
+      overflow: hidden; /* スマホでの意図しないスクロールを防ぐ */
+    }
+
+    /* ゲームコンテナ：画面を縦に3分割 */
+    #game-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    /* 各エリアの基本スタイル */
+    .area {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    
+    /* 上部：CPUエリア */
+    #cpu-area {
+      flex: 1;
+      min-height: 140px; /* カードが潰れて隠れないように最低高さを確保 */
+      background-color: rgba(0, 0, 0, 0.1);
+      border-bottom: 2px solid rgba(0, 0, 0, 0.2);
+    }
+    
+    /* 中央：場札エリア */
+    #field-area {
+      flex: 1.5; /* 場札は少し広めに取る */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      overflow-y: auto; /* 画面が極端に小さい場合はスクロールを許容 */
+    }
+    
+    /* 下部：プレイヤーエリア */
+    #player-area {
+      flex: 1;
+      min-height: 140px; /* カードが潰れて隠れないように最低高さを確保 */
+      background-color: rgba(0, 0, 0, 0.1);
+      border-top: 2px solid rgba(0, 0, 0, 0.2);
+      justify-content: flex-end; /* 手札を下部に寄せる */
+      padding-bottom: calc(8px + env(safe-area-inset-bottom)); /* iPhoneのホームバー等と被らないように安全余白を追加 */
+    }
+
+    /* カードを並べるコンテナ */
+    .card-row {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      overflow-x: auto; /* 手札が多い場合は横スクロール */
+      padding-bottom: 4px;
+      /* スクロールバーを非表示にする (Chrome/Safari) */
+      scrollbar-width: none; 
+    }
+    .card-row::-webkit-scrollbar {
+      display: none;
+    }
+    
+    .captured-row {
+      min-height: 40px; /* 獲得札がない時の高さ確保 */
+      flex-wrap: wrap; /* 獲得札は折り返して表示 */
+      align-items: flex-start;
+      overflow-y: auto;
+    }
+
+    /* 場札のレイアウト (4枚×2段) */
+    #field-cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      width: 100%;
+      max-width: 320px;
+    }
+
+    /* 山札置き場 */
+    #deck {
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    /* 見出しテキスト */
+    .label {
+      font-size: 12px;
+      color: #fff;
+      text-shadow: 1px 1px 2px #000;
+      margin-bottom: 2px;
+    }
+
+    /* --- カードのデザイン --- */
+    .card {
+      width: 48px;
+      height: 72px;
+      border-radius: 4px;
+      background-color: #fff;
+      border: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      font-size: 10px;
+      font-weight: bold;
+      text-align: center;
+      padding: 2px;
+      box-shadow: 1px 1px 3px rgba(0,0,0,0.3);
+      flex-shrink: 0; /* フレックスコンテナ内で縮まないようにする */
+      user-select: none;
+    }
+
+    /* 札の種類による色分け */
+    .card.type-hikari { background-color: #fff8e1; border: 2px solid #ffb300; }
+    .card.type-tane   { background-color: #e8f5e9; border: 2px solid #43a047; }
+    .card.type-tanzaku{ background-color: #ffebee; border: 2px solid #e53935; }
+    .card.type-kasu   { background-color: #f5f5f5; border: 1px solid #9e9e9e; color: #555; }
+    
+    /* 裏向きのカード */
+    .card.face-down {
+      background-color: #3e2723;
+      background-image: linear-gradient(45deg, #4e342e 25%, transparent 25%, transparent 75%, #4e342e 75%, #4e342e),
+                        linear-gradient(45deg, #4e342e 25%, transparent 25%, transparent 75%, #4e342e 75%, #4e342e);
+      background-size: 10px 10px;
+      background-position: 0 0, 5px 5px;
+      border: 2px solid #fff;
+      color: transparent;
+    }
+
+    /* 獲得札用の縮小サイズ */
+    .captured-row .card {
+      width: 32px;
+      height: 48px;
+      font-size: 8px;
+    }
+
+    /* カード内のテキスト要素 */
+    .card .month { font-size: 12px; margin-bottom: 2px; }
+    .card .name { font-size: 9px; line-height: 1.1; }
+
+    /* プレイヤーの操作可能カード */
+    .card.interactive {
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card.interactive:hover {
+      transform: translateY(-8px);
+      box-shadow: 2px 4px 8px rgba(0,0,0,0.4);
+    }
+
+    /* 場札選択モード用のスタイル */
+    .selecting-mode .card:not(.selectable) {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+    .card.selectable {
+      cursor: pointer;
+      border: 3px solid #ffeb3b !important;
+      box-shadow: 0 0 15px rgba(255, 235, 59, 0.8) !important;
+      transform: translateY(-8px);
+      z-index: 10;
+      opacity: 1 !important;
+      animation: pulse 1s infinite alternate;
+    }
+    @keyframes pulse {
+      from { box-shadow: 0 0 5px rgba(255, 235, 59, 0.5); }
+      to { box-shadow: 0 0 20px rgba(255, 235, 59, 1); }
+    }
+
+    /* モーダル用ボタン */
+    .modal-btn {
+      padding: 10px 20px;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 0 5px;
+    }
+    #btn-koikoi { background-color: #f44336; color: white; }
+    #btn-shobu { background-color: #2196f3; color: white; }
+
+    /* カットイン用大きめカード */
+    .card-row.large-cards {
+      justify-content: center;
+      flex-wrap: wrap;
+      margin: 15px 0;
+      gap: 10px;
+    }
+    .card-row.large-cards .card {
+      width: 72px; /* 通常の1.5倍 */
+      height: 108px;
+      font-size: 14px;
+    }
+    .card-row.large-cards .card .month { font-size: 16px; margin-bottom: 4px; }
+    .card-row.large-cards .card .name { font-size: 12px; line-height: 1.2; }
+    .card-row.large-cards .card img { border-radius: 4px; }
+    .card-row.large-cards .card .fallback-content { padding: 4px; }
+  </style>
+</head>
+<body>
+
+  <div id="game-container">
+    <!-- 難易度選択スタート画面 -->
+    <div id="start-screen" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.88); z-index: 300; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px;">
+      <div style="color: #fff; font-size: 24px; font-weight: bold; text-shadow: 0 2px 8px #000; letter-spacing: 2px;">🎴 花札 こいこい</div>
+      <div style="color: #ffd54f; font-size: 14px; margin-top: -8px;">CPUの強さを選んでください</div>
+      <div style="display: flex; flex-direction: column; gap: 14px; width: 240px; margin-top: 8px;">
+        <button class="difficulty-btn" data-level="easy"
+          style="padding: 14px; font-size: 16px; font-weight: bold; border: 3px solid #81c784; border-radius: 8px; background: linear-gradient(135deg, #388e3c, #1b5e20); color: #fff; cursor: pointer; letter-spacing: 1px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
+          🌸 弱い (かんたん)
+          <div style="font-size: 11px; font-weight: normal; margin-top: 4px; color: #c8e6c9;">ランダムに手札を選択</div>
+        </button>
+        <button class="difficulty-btn" data-level="normal"
+          style="padding: 14px; font-size: 16px; font-weight: bold; border: 3px solid #ffb74d; border-radius: 8px; background: linear-gradient(135deg, #e65100, #bf360c); color: #fff; cursor: pointer; letter-spacing: 1px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
+          🎴 普通 (ふつう)
+          <div style="font-size: 11px; font-weight: normal; margin-top: 4px; color: #ffe0b2;">役を意識して選択</div>
+        </button>
+        <button class="difficulty-btn" data-level="hard"
+          style="padding: 14px; font-size: 16px; font-weight: bold; border: 3px solid #ef9a9a; border-radius: 8px; background: linear-gradient(135deg, #b71c1c, #7f0000); color: #fff; cursor: pointer; letter-spacing: 1px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
+          ⚡ 強い (むずかしい)
+          <div style="font-size: 11px; font-weight: normal; margin-top: 4px; color: #ffcdd2;">最善手を徹底的に選択</div>
+        </button>
+      </div>
+    </div>
+
+    <!-- スコアボード追加 -->
+    <div id="scoreboard" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background-color: #1b5e20; color: #fff; font-size: 14px; font-weight: bold; border-bottom: 2px solid #0d3b13; flex-shrink: 0;">
+      <div>第 <span id="ui-round">1</span> 局</div>
+      <div>あなた: <span id="ui-player-total">0</span> 点</div>
+      <div>CPU: <span id="ui-cpu-total">0</span> 点</div>
+      <div style="display:flex; flex-direction:column; align-items:flex-end; gap:2px;">
+        <span id="cpu-level-label" style="font-size:11px; color:#ffd54f;">🎴 普通</span>
+        <button id="btn-change-difficulty" onclick="showStartScreen()" style="font-size:10px; padding:2px 6px; background:rgba(255,255,255,0.2); border:1px solid rgba(255,255,255,0.4); border-radius:4px; color:#fff; cursor:pointer;">変更</button>
+      </div>
+    </div>
+
+    <!-- メッセージ表示用オーバーレイ -->
+    <div id="message-overlay" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background-color: rgba(0, 0, 0, 0.85); color: #fff; padding: 20px 30px; border-radius: 8px; z-index: 100; text-align: center; font-weight: bold; width: 80%; max-width: 300px; box-shadow: 0 4px 10px rgba(0,0,0,0.5);">
+      <div id="message-text"></div>
+      <button id="btn-next-round" class="modal-btn" style="display: none; margin-top: 15px; background-color: #4caf50; width: 100%; margin-left: 0; margin-right: 0;">次の局へ進む</button>
+    </div>
+
+    <!-- 場札選択指示メッセージ -->
+    <div id="select-message" style="display: none; position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); background-color: rgba(0, 0, 0, 0.8); color: #ffeb3b; padding: 10px 20px; border-radius: 20px; z-index: 100; font-weight: bold; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.4);">獲得する札を選んでください</div>
+
+    <!-- こいこい選択・カットイン用モーダル -->
+    <div id="choice-modal" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background-color: rgba(255, 255, 255, 0.95); color: #333; padding: 20px 30px; border-radius: 8px; z-index: 150; text-align: center; font-weight: bold; width: 90%; max-width: 400px; box-shadow: 0 4px 15px rgba(0,0,0,0.5);">
+      <div id="choice-text" style="margin-bottom: 10px; line-height: 1.5;"></div>
+      <!-- カットイン札表示エリア -->
+      <div id="choice-cards" class="card-row large-cards"></div>
+      <div id="choice-buttons" style="display: flex; justify-content: center;">
+        <button id="btn-koikoi" class="modal-btn">こいこい</button>
+        <button id="btn-shobu" class="modal-btn">勝負</button>
+      </div>
+    </div>
+
+    <!-- 上部：CPUエリア -->
+    <div id="cpu-area" class="area">
+      <div>
+        <div class="label">CPU 獲得札</div>
+        <div id="cpu-captured" class="card-row captured-row"></div>
+      </div>
+      <div>
+        <div class="label">CPU 手札</div>
+        <div id="cpu-hand" class="card-row"></div>
+      </div>
+    </div>
+
+    <!-- 中央：場札と山札 -->
+    <div id="field-area" class="area">
+      <div id="field-cards"></div>
+      <div id="deck">
+        <div class="label" style="text-align: center;">山札</div>
+        <div id="deck-card" class="card face-down"></div>
+      </div>
+    </div>
+
+    <!-- 下部：プレイヤーエリア -->
+    <div id="player-area" class="area">
+      <div>
+        <div class="label">あなた 獲得札</div>
+        <div id="player-captured" class="card-row captured-row"></div>
+      </div>
+      <div>
+        <div class="label">あなた 手札</div>
+        <div id="player-hand" class="card-row"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ステップ1: データ構造と初期化
+     */
+
+    // 1. 花札のデータ定義 (1月〜12月、各4枚、計48枚)
+    const monthNames = ["松", "梅", "桜", "藤", "菖蒲", "牡丹", "萩", "芒", "菊", "紅葉", "柳", "桐"];
+    
+    // カードデータを生成する元データ
+    const cardDefinitions = [
+      { month: 1,  cards: [{ type: '光', name: '鶴' }, { type: '短冊', name: '赤短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 2,  cards: [{ type: 'タネ', name: '鴬' }, { type: '短冊', name: '赤短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 3,  cards: [{ type: '光', name: '幕' }, { type: '短冊', name: '赤短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 4,  cards: [{ type: 'タネ', name: '不如帰' }, { type: '短冊', name: '短冊' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 5,  cards: [{ type: 'タネ', name: '八橋' }, { type: '短冊', name: '短冊' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 6,  cards: [{ type: 'タネ', name: '蝶' }, { type: '短冊', name: '青短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 7,  cards: [{ type: 'タネ', name: '猪' }, { type: '短冊', name: '短冊' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 8,  cards: [{ type: '光', name: '月' }, { type: 'タネ', name: '雁' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 9,  cards: [{ type: 'タネ', name: '盃' }, { type: '短冊', name: '青短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 10, cards: [{ type: 'タネ', name: '鹿' }, { type: '短冊', name: '青短' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+      { month: 11, cards: [{ type: '光', name: '道風' }, { type: 'タネ', name: '燕' }, { type: '短冊', name: '短冊' }, { type: 'カス', name: '鬼札' }] },
+      { month: 12, cards: [{ type: '光', name: '鳳凰' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }, { type: 'カス', name: 'カス' }] },
+    ];
+
+    let allCards = [];
+    let cardIdCounter = 1;
+
+    // 定義からフラットな配列（48枚のデッキ）を生成
+    cardDefinitions.forEach(def => {
+      let typeCounts = {}; // 同月内の種類カウント用
+      def.cards.forEach(c => {
+        typeCounts[c.type] = (typeCounts[c.type] || 0) + 1;
+
+        allCards.push({
+          id: cardIdCounter++,
+          month: def.month,
+          flower: monthNames[def.month - 1],
+          type: c.type,
+          name: c.name,
+          typeIndex: typeCounts[c.type] // 例: 同じ月に「カス」が2枚あれば 1, 2 となる
+        });
+      });
+    });
+
+    // ゲームの状態を保持するオブジェクト
+    const gameState = {
+      round: 1,
+      playerTotalPoints: 0,
+      cpuTotalPoints: 0,
+      deck: [],
+      playerHand: [],
+      cpuHand: [],
+      field: [],
+      playerCaptured: [],
+      cpuCaptured: [],
+      isProcessing: false, // アニメーション等の処理中フラグ
+      playerPreviousPoints: 0,
+      cpuPreviousPoints: 0,
+      cpuLevel: 'normal' // 'easy' | 'normal' | 'hard'
+    };
+
+    // 配列をシャッフルする関数 (Fisher-Yatesアルゴリズム)
+    function shuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    // ゲーム全体の初期化 (マッチ開始)
+    function initMatch() {
+      gameState.round = 1;
+      gameState.playerTotalPoints = 0;
+      gameState.cpuTotalPoints = 0;
+      initRound();
+    }
+
+    // 局ごとの初期化 (ラウンド開始)
+    function initRound() {
+      // デッキをシャッフル
+      gameState.deck = shuffle(allCards);
+
+      // 各領域をクリア
+      gameState.playerHand = [];
+      gameState.cpuHand = [];
+      gameState.field = [];
+      gameState.playerCaptured = [];
+      gameState.cpuCaptured = [];
+      gameState.playerPreviousPoints = 0;
+      gameState.cpuPreviousPoints = 0;
+      gameState.isProcessing = false;
+      document.getElementById('message-overlay').style.display = 'none';
+
+      // 配札: プレイヤー(8枚)、CPU(8枚)、場札(8枚)
+      // ※実際の親と子での配る順番などは簡略化し、今回は一気に配ります
+      for (let i = 0; i < 8; i++) {
+        gameState.playerHand.push(gameState.deck.pop());
+        gameState.cpuHand.push(gameState.deck.pop());
+        gameState.field.push(gameState.deck.pop());
+      }
+
+      // 手札を月の順にソートしておくと見やすい（プレイヤーのみ）
+      gameState.playerHand.sort((a, b) => a.month - b.month);
+
+      // 画面の描画更新
+      render();
+    }
+
+    // 3. 画面の描画処理
+    function render() {
+      // スコアボードの更新
+      document.getElementById('ui-round').innerText = gameState.round;
+      document.getElementById('ui-player-total').innerText = gameState.playerTotalPoints;
+      document.getElementById('ui-cpu-total').innerText = gameState.cpuTotalPoints;
+
+      const uiPlayerHand = document.getElementById('player-hand');
+      const uiCpuHand = document.getElementById('cpu-hand');
+      const uiFieldCards = document.getElementById('field-cards');
+      const uiDeck = document.getElementById('deck-card');
+      const uiPlayerCaptured = document.getElementById('player-captured');
+      const uiCpuCaptured = document.getElementById('cpu-captured');
+
+      // 領域を一度空にする
+      uiPlayerHand.innerHTML = '';
+      uiCpuHand.innerHTML = '';
+      uiFieldCards.innerHTML = '';
+      uiPlayerCaptured.innerHTML = '';
+      uiCpuCaptured.innerHTML = '';
+
+      // プレイヤーの手札を描画 (表向き)
+      gameState.playerHand.forEach((card, index) => {
+        const cardEl = createCardElement(card, true);
+        // 処理中でなければ操作可能にする
+        if (!gameState.isProcessing) {
+          cardEl.classList.add('interactive');
+          cardEl.addEventListener('click', () => onPlayerCardClick(index));
+        }
+        uiPlayerHand.appendChild(cardEl);
+      });
+
+      // CPUの手札を描画 (裏向き)
+      gameState.cpuHand.forEach(card => {
+        uiCpuHand.appendChild(createCardElement(card, false));
+      });
+
+      // 場札を描画 (表向き)
+      gameState.field.forEach(card => {
+        uiFieldCards.appendChild(createCardElement(card, true));
+      });
+
+      // プレイヤーの獲得札を描画
+      gameState.playerCaptured.forEach(card => {
+        uiPlayerCaptured.appendChild(createCardElement(card, true));
+      });
+
+      // CPUの獲得札を描画
+      gameState.cpuCaptured.forEach(card => {
+        uiCpuCaptured.appendChild(createCardElement(card, true));
+      });
+
+      // 山札の枚数表示
+      uiDeck.innerText = gameState.deck.length > 0 ? gameState.deck.length : "";
+    }
+
+    /**
+     * カードのDOM要素を生成するヘルパー関数
+     * @param {Object} card - カードデータ
+     * @param {boolean} isFaceUp - 表向きかどうか
+     */
+    function createCardElement(card, isFaceUp) {
+      const el = document.createElement('div');
+      el.classList.add('card');
+      el.style.padding = '0'; // 画像をカードいっぱいに表示するため余白を消す
+      el.style.overflow = 'hidden';
+      
+      if (!isFaceUp) {
+        el.classList.add('face-down');
+        // 裏面画像を適用する場合は以下のコメントアウトを解除してください
+        /*
+        el.innerHTML = `<img src="images/back.png" alt="裏面" draggable="false"
+                             style="width: 100%; height: 100%; display: block; object-fit: cover;"
+                             onerror="this.style.display='none'">`;
+        */
+      } else {
+        // 画像ファイルのパスを生成（例: images/matsu_hikari.png）
+        const flowerMap = {
+          "松": "matsu", "梅": "ume", "桜": "sakura", "藤": "fuji", "菖蒲": "ayame", "牡丹": "botan",
+          "萩": "hagi", "芒": "susuki", "菊": "kiku", "紅葉": "momiji", "柳": "yanagi", "桐": "kiri"
+        };
+        const typeMap = { "光": "hikari", "タネ": "tane", "短冊": "tanzaku", "カス": "kasu" };
+        
+        let imgName = `${flowerMap[card.flower]}_${typeMap[card.type]}`;
+        
+        // 同じ月に複数枚ある種類（カスなど）は連番を付ける (例: matsu_kasu_1.png, matsu_kasu_2.png)
+        if (card.type === 'カス' || card.typeIndex > 1) {
+          imgName += `_${card.typeIndex}`;
+        }
+
+        // --- 画像がない場合のフォールバック（元のテキスト表示）の準備 ---
+        let typeClass = '';
+        if (card.type === '光') typeClass = 'type-hikari';
+        else if (card.type === 'タネ') typeClass = 'type-tane';
+        else if (card.type === '短冊') typeClass = 'type-tanzaku';
+        else if (card.type === 'カス') typeClass = 'type-kasu';
+        
+        el.classList.add(typeClass);
+
+        const fallbackHTML = `
+          <div class="month" style="font-size: 12px; margin-bottom: 2px;">${card.month}月</div>
+          <div class="name" style="font-size: 9px; line-height: 1.1;">${card.flower}<br>${card.type === 'カス' && card.name === 'カス' ? '' : card.name}</div>
+        `;
+
+        // 画像を表示。読み込めなかった場合(onerror)は画像タグを消し、フォールバックのテキスト要素を表示する
+        el.innerHTML = `
+          <img src="images/${imgName}.png" alt="${card.flower} ${card.type}" draggable="false"
+               style="width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 2px;"
+               onerror="this.style.display='none'; this.nextElementSibling.style.display='flex'">
+          <div class="fallback-content" style="display: none; flex-direction: column; justify-content: center; align-items: center; width: 100%; height: 100%; padding: 2px;">
+            ${fallbackHTML}
+          </div>
+        `;
+      }
+      return el;
+    }
+
+    /**
+     * ステップ2: ゲーム進行ロジック
+     */
+
+    // 非同期処理で待機するためのヘルパー
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    // プレイヤーが手札をクリックした時の処理
+    async function onPlayerCardClick(index) {
+      if (gameState.isProcessing) return;
+      await executeTurn(index, true);
+    }
+
+    // ターン実行のメインフロー
+    async function executeTurn(cardIndex, isPlayer) {
+      gameState.isProcessing = true;
+      render(); // インタラクティブ状態を解除するため再描画
+
+      const activePlayerType = isPlayer ? 'player' : 'cpu';
+      const activeHand = isPlayer ? gameState.playerHand : gameState.cpuHand;
+      
+      // 1. 手札から1枚出す
+      const playedCard = activeHand.splice(cardIndex, 1)[0];
+      await processCardPlay(playedCard, activePlayerType);
+
+      // 2. 山札から1枚めくる
+      if (gameState.deck.length > 0) {
+        const drawnCard = gameState.deck.pop();
+        await processCardPlay(drawnCard, activePlayerType);
+      }
+
+      // 3. 役の判定とこいこい/勝負の選択
+      const shouldContinue = await checkAndHandleYaku(activePlayerType);
+      if (!shouldContinue) {
+        return; // 勝負してラウンド終了した場合はここで打ち切り
+      }
+
+      // 終了判定
+      if (gameState.playerHand.length === 0 && gameState.cpuHand.length === 0) {
+        endRound('draw', 0, '');
+        return;
+      }
+
+      // ターン交代
+      if (isPlayer) {
+        // プレイヤーの操作後、少し待ってCPUのターン
+        await sleep(800);
+        cpuTurn();
+      } else {
+        // CPUの操作後、プレイヤーのターンに戻る
+        gameState.isProcessing = false;
+        render();
+      }
+    }
+
+    // 場にカードを出し、マッチ判定と獲得処理を行う
+    async function processCardPlay(card, playerType) {
+      // 一旦、場にカードを追加して描画（場に出たことを見せる）
+      gameState.field.push(card);
+      render();
+      await sleep(600); // 札を置いたのをユーザーに見せる
+
+      // 追加したカード（末尾）以外の場札から、同じ月のカードを探す
+      const fieldCards = gameState.field;
+      const playedCard = fieldCards[fieldCards.length - 1];
+      const matchCandidates = [];
+      
+      for(let i = 0; i < fieldCards.length - 1; i++) {
+        if(fieldCards[i].month === playedCard.month) {
+          matchCandidates.push(i);
+        }
+      }
+
+      if (matchCandidates.length > 0) {
+        const capturedArea = playerType === 'player' ? gameState.playerCaptured : gameState.cpuCaptured;
+        
+        if (matchCandidates.length === 3) {
+          // 場に同じ月が3枚あった場合、出した札を含めて4枚すべて獲得
+          const allMatches = fieldCards.filter(c => c.month === playedCard.month);
+          gameState.field = fieldCards.filter(c => c.month !== playedCard.month);
+          capturedArea.push(...allMatches);
+        } else {
+          // 場に1枚または2枚あった場合
+          let targetCardIndex = matchCandidates[0]; // デフォルトは最初の1枚
+          
+          if (matchCandidates.length === 2) {
+            if (playerType === 'player') {
+              // プレイヤーの場合はUIで選択させる
+              targetCardIndex = await askFieldCardChoice(playedCard, matchCandidates);
+            } else {
+              // CPUの場合は価値の高い札を優先して選択する
+              const getCardValue = (type) => {
+                if (type === '光') return 20;
+                if (type === 'タネ') return 10;
+                if (type === '短冊') return 5;
+                if (type === 'カス') return 1;
+                return 0;
+              };
+
+              const card1 = fieldCards[matchCandidates[0]];
+              const card2 = fieldCards[matchCandidates[1]];
+              const val1 = getCardValue(card1.type);
+              const val2 = getCardValue(card2.type);
+
+              if (val1 > val2) {
+                targetCardIndex = matchCandidates[0];
+              } else if (val2 > val1) {
+                targetCardIndex = matchCandidates[1];
+              } else {
+                // 価値が同じ場合はランダムに選択
+                targetCardIndex = matchCandidates[Math.floor(Math.random() * matchCandidates.length)];
+              }
+            }
+          }
+
+          const targetCard = fieldCards[targetCardIndex];
+          
+          // 場札から 出した札 と マッチした札 を除外
+          gameState.field = fieldCards.filter(c => c.id !== playedCard.id && c.id !== targetCard.id);
+          
+          capturedArea.push(playedCard);
+          capturedArea.push(targetCard);
+        }
+        
+        render();
+        await sleep(600); // 獲得して場から消え、獲得エリアに移動したのを見せる
+      }
+    }
+
+    // 場札選択UI（Promiseで待機）
+    function askFieldCardChoice(playedCard, matchIndices) {
+      return new Promise(resolve => {
+        const container = document.getElementById('game-container');
+        const selectMsg = document.getElementById('select-message');
+        const uiFieldCards = document.getElementById('field-cards');
+        
+        // 選択モードに入る（他のカードを暗くする）
+        container.classList.add('selecting-mode');
+        selectMsg.style.display = 'block';
+
+        const handlers = [];
+
+        // 候補の札に対してクリックイベントとハイライトを付与
+        matchIndices.forEach(idx => {
+          const cardEl = uiFieldCards.children[idx]; // render() 後なので DOM の順番と一致する
+          cardEl.classList.add('selectable');
+          
+          const handler = () => {
+            cleanup();
+            resolve(idx);
+          };
+          cardEl.addEventListener('click', handler);
+          handlers.push({ el: cardEl, fn: handler });
+        });
+
+        // 選択後の後片付け
+        function cleanup() {
+          container.classList.remove('selecting-mode');
+          selectMsg.style.display = 'none';
+          handlers.forEach(h => {
+            h.el.classList.remove('selectable');
+            h.el.removeEventListener('click', h.fn);
+          });
+        }
+      });
+    }
+
+    // CPUの自動ターン
+    async function cpuTurn() {
+      if (gameState.cpuHand.length === 0) return;
+
+      let chosenIndex;
+
+      if (gameState.cpuLevel === 'easy') {
+        // 弱い: 完全ランダム
+        chosenIndex = Math.floor(Math.random() * gameState.cpuHand.length);
+
+      } else if (gameState.cpuLevel === 'normal') {
+        // 普通: 場と合わせられるカードがあれば優先、なければランダム
+        const fieldMonths = new Set(gameState.field.map(c => c.month));
+        const matchIndices = gameState.cpuHand
+          .map((c, i) => fieldMonths.has(c.month) ? i : -1)
+          .filter(i => i >= 0);
+
+        if (matchIndices.length > 0) {
+          // マッチする中で最も価値の高いカードを選ぶ
+          const getVal = t => ({ '光': 20, 'タネ': 10, '短冊': 5, 'カス': 1 }[t] || 0);
+          matchIndices.sort((a, b) => getVal(gameState.cpuHand[b].type) - getVal(gameState.cpuHand[a].type));
+          chosenIndex = matchIndices[0];
+        } else {
+          chosenIndex = Math.floor(Math.random() * gameState.cpuHand.length);
+        }
+
+      } else {
+        // 強い: 役に最も近づくカードを選ぶ
+        chosenIndex = chooseBestCardHard();
+      }
+
+      await executeTurn(chosenIndex, false);
+    }
+
+    // 強いCPUの手札選択: 役の進捗を評価して最善手を返す
+    function chooseBestCardHard() {
+      const getVal = t => ({ '光': 20, 'タネ': 10, '短冊': 5, 'カス': 1 }[t] || 0);
+      const fieldMonths = new Set(gameState.field.map(c => c.month));
+
+      // 各手札について「出した後に得られるカードの価値」をスコアリング
+      let bestScore = -1;
+      let bestIndex = 0;
+
+      gameState.cpuHand.forEach((card, i) => {
+        let score = 0;
+
+        // 場とマッチする → マッチした場のカードの価値を加算
+        if (fieldMonths.has(card.month)) {
+          const fieldMatches = gameState.field.filter(c => c.month === card.month);
+          const bestMatch = fieldMatches.reduce((best, c) => getVal(c.type) > getVal(best.type) ? c : best, fieldMatches[0]);
+          score += getVal(card.type) + getVal(bestMatch.type) + 15; // マッチボーナス
+        } else {
+          score += getVal(card.type); // マッチなしなら手元のカードの価値のみ
+        }
+
+        // 既に獲得している役の進捗に沿ったカードはボーナス
+        const captured = gameState.cpuCaptured;
+        const hikari = captured.filter(c => c.type === '光').length;
+        const tane = captured.filter(c => c.type === 'タネ').length;
+        const tanzaku = captured.filter(c => c.type === '短冊').length;
+
+        if (card.type === '光' && hikari >= 2) score += 25;
+        if (card.type === 'タネ' && tane >= 3) score += 15;
+        if (card.type === '短冊' && tanzaku >= 3) score += 10;
+
+        // 猪鹿蝶の進捗ボーナス
+        const hasIno = captured.some(c => c.name === '猪');
+        const hasShika = captured.some(c => c.name === '鹿');
+        const hasCho = captured.some(c => c.name === '蝶');
+        if ((card.name === '猪' && (hasShika || hasCho)) ||
+            (card.name === '鹿' && (hasIno || hasCho)) ||
+            (card.name === '蝶' && (hasIno || hasShika))) {
+          score += 20;
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestIndex = i;
+        }
+      });
+
+      return bestIndex;
+    }
+
+    // --- ステップ3 & 6: 役判定ロジックと演出 ---
+
+    function getYaku(cards) {
+      const yakuList = [];
+      let points = 0;
+
+      const hikari = cards.filter(c => c.type === '光');
+      const tane = cards.filter(c => c.type === 'タネ');
+      const tanzaku = cards.filter(c => c.type === '短冊');
+      const kasu = cards.filter(c => c.type === 'カス');
+
+      // 光の役
+      const michikaze = hikari.find(c => c.name === '道風');
+      if (hikari.length === 5) {
+        yakuList.push({ name: '五光', point: 10, cards: hikari });
+        points += 10;
+      } else if (hikari.length === 4) {
+        if (michikaze) {
+          yakuList.push({ name: '雨四光', point: 7, cards: hikari });
+          points += 7;
+        } else {
+          yakuList.push({ name: '四光', point: 8, cards: hikari });
+          points += 8;
+        }
+      } else if (hikari.length === 3 && !michikaze) {
+        yakuList.push({ name: '三光', point: 5, cards: hikari });
+        points += 5;
+      }
+
+      // 猪鹿蝶
+      const ino = tane.find(c => c.name === '猪');
+      const shika = tane.find(c => c.name === '鹿');
+      const cho = tane.find(c => c.name === '蝶');
+      if (ino && shika && cho) {
+        yakuList.push({ name: '猪鹿蝶', point: 5, cards: [ino, shika, cho] });
+        points += 5;
+      }
+
+      // 月見酒、花見酒
+      const sake = tane.find(c => c.name === '盃');
+      const tsuki = cards.find(c => c.name === '月');
+      const maku = cards.find(c => c.name === '幕');
+      if (sake && tsuki) {
+        yakuList.push({ name: '月見酒', point: 5, cards: [sake, tsuki] });
+        points += 5;
+      }
+      if (sake && maku) {
+        yakuList.push({ name: '花見酒', point: 5, cards: [sake, maku] });
+        points += 5;
+      }
+
+      // 赤短、青短
+      const akatan = tanzaku.filter(c => c.name === '赤短');
+      if (akatan.length === 3) {
+        yakuList.push({ name: '赤短', point: 5, cards: akatan });
+        points += 5;
+      }
+      const aotan = tanzaku.filter(c => c.name === '青短');
+      if (aotan.length === 3) {
+        yakuList.push({ name: '青短', point: 5, cards: aotan });
+        points += 5;
+      }
+
+      // タネ
+      if (tane.length >= 5) {
+        yakuList.push({ name: 'タネ', point: 1 + (tane.length - 5), cards: tane });
+        points += 1 + (tane.length - 5);
+      }
+
+      // 短冊
+      if (tanzaku.length >= 5) {
+        yakuList.push({ name: '短冊', point: 1 + (tanzaku.length - 5), cards: tanzaku });
+        points += 1 + (tanzaku.length - 5);
+      }
+
+      // カス
+      if (kasu.length >= 10) {
+        yakuList.push({ name: 'カス', point: 1 + (kasu.length - 10), cards: kasu });
+        points += 1 + (kasu.length - 10);
+      }
+
+      return { yakuList, points };
+    }
+
+    // カットイン＆「こいこい/勝負」選択UI（Promiseで待機）
+    function askKoikoi(yakuText, cutinCards, isPlayer) {
+      return new Promise(resolve => {
+        const modal = document.getElementById('choice-modal');
+        const textEl = document.getElementById('choice-text');
+        const cardsEl = document.getElementById('choice-cards');
+        const buttonsEl = document.getElementById('choice-buttons');
+        
+        let titleHtml = isPlayer ? '役ができました！<br>' : '';
+        let questionHtml = isPlayer ? '<br><br>こいこいしますか？' : '';
+        
+        textEl.innerHTML = `${titleHtml}<span style="color:#d32f2f; font-size: 1.2em;">${yakuText}</span>${questionHtml}`;
+        
+        // カットイン用の札を描画
+        cardsEl.innerHTML = '';
+        if (cutinCards && cutinCards.length > 0) {
+          cutinCards.forEach(c => {
+            const cardEl = createCardElement(c, true);
+            cardsEl.appendChild(cardEl);
+          });
+        }
+        
+        modal.style.display = 'block';
+
+        const btnKoikoi = document.getElementById('btn-koikoi');
+        const btnShobu = document.getElementById('btn-shobu');
+
+        function cleanup() {
+          btnKoikoi.removeEventListener('click', handleKoikoi);
+          btnShobu.removeEventListener('click', handleShobu);
+          modal.style.display = 'none';
+        }
+
+        const handleKoikoi = () => { cleanup(); resolve('koikoi'); };
+        const handleShobu = () => { cleanup(); resolve('shobu'); };
+
+        if (isPlayer) {
+          buttonsEl.style.display = 'flex';
+          btnKoikoi.addEventListener('click', handleKoikoi);
+          btnShobu.addEventListener('click', handleShobu);
+        } else {
+          // CPUの場合はボタンを非表示にし、一定時間後に自動で閉じる
+          buttonsEl.style.display = 'none';
+          setTimeout(() => {
+            cleanup();
+            resolve();
+          }, 2500); // 2.5秒間演出を表示
+        }
+      });
+    }
+
+    // 役をチェックし、必要に応じて中断して選択させる
+    async function checkAndHandleYaku(playerType) {
+      const isPlayer = playerType === 'player';
+      const captured = isPlayer ? gameState.playerCaptured : gameState.cpuCaptured;
+      const previousPoints = isPlayer ? gameState.playerPreviousPoints : gameState.cpuPreviousPoints;
+
+      const { yakuList, points } = getYaku(captured);
+
+      // 点数が増えている（新しい役ができた、または役が拡張された）場合
+      if (points > previousPoints) {
+        const yakuNames = yakuList.map(y => `${y.name}(${y.point}点)`).join(', ');
+
+        // カス以外の役の構成札を集める（重複を排除してカットイン表示用にする）
+        const cutinCards = [];
+        yakuList.filter(y => y.name !== 'カス').forEach(y => {
+          y.cards.forEach(card => {
+            if (!cutinCards.some(c => c.id === card.id)) {
+              cutinCards.push(card);
+            }
+          });
+        });
+
+        if (isPlayer) {
+          if (gameState.playerHand.length === 0) {
+            // 手札がない場合は強制的に勝負
+            endRound('player', points, yakuNames);
+            return false;
+          }
+
+          const choice = await askKoikoi(yakuNames, cutinCards, true);
+          if (choice === 'koikoi') {
+            gameState.playerPreviousPoints = points;
+            showMessage('こいこい！', 1500);
+            await sleep(1500);
+            return true;
+          } else {
+            endRound('player', points, yakuNames);
+            return false;
+          }
+        } else {
+          // CPUの場合、カス以外の役があればカットイン演出を表示
+          if (cutinCards.length > 0) {
+             await askKoikoi(`CPU 役完成！<br>${yakuNames}`, cutinCards, false);
+          }
+
+          // CPUの判断（難易度別）
+          await sleep(800);
+          const cpuHand = gameState.cpuHand;
+          let willKoikoi = false;
+
+          if (gameState.cpuLevel === 'easy') {
+            // 弱い: 手札があれば25%の確率でこいこい
+            willKoikoi = cpuHand.length > 0 && Math.random() < 0.25;
+
+          } else if (gameState.cpuLevel === 'normal') {
+            // 普通: 手札があれば50%の確率でこいこい（元のロジック）
+            willKoikoi = cpuHand.length > 0 && Math.random() > 0.5;
+
+          } else {
+            // 強い: 手札が多いほど、点数が低いほどこいこいしやすい
+            if (cpuHand.length > 0) {
+              const handBonus = cpuHand.length / 8; // 手札が多いほど高い
+              const riskFactor = points >= 10 ? 0.3 : 0.7; // 高得点なら慎重
+              willKoikoi = Math.random() < (riskFactor * handBonus + 0.2);
+            }
+          }
+          
+          if (willKoikoi) {
+            gameState.cpuPreviousPoints = points;
+            showMessage('CPU: こいこい！', 1500);
+            await sleep(1500);
+            return true;
+          } else {
+            endRound('cpu', points, yakuNames);
+            return false;
+          }
+        }
+      }
+      return true; // 役ができていない、または点数変わらずなら継続
+    }
+
+    // ラウンド終了時の処理
+    function endRound(winner, points, yakuNames) {
+      let msg = '';
+      if (winner === 'player') {
+        gameState.playerTotalPoints += points;
+        msg = `勝負！ あなたの勝ちです！<br><span style="color:#ffeb3b; font-size:0.9em;">${yakuNames}</span><br>獲得: ${points}点`;
+      } else if (winner === 'cpu') {
+        gameState.cpuTotalPoints += points;
+        msg = `CPU: 勝負！ CPUの勝ちです！<br><span style="color:#ffeb3b; font-size:0.9em;">${yakuNames}</span><br>獲得: ${points}点`;
+      } else {
+        msg = `手札がなくなりました。<br>引き分け（流局）です。`;
+      }
+      
+      render(); // 合計点数を画面に反映
+      showMessage(msg, 0, true);
+    }
+
+    // メッセージ表示用関数
+    function showMessage(text, duration = 3000, showNextBtn = false) {
+      const overlay = document.getElementById('message-overlay');
+      const textEl = document.getElementById('message-text');
+      const nextBtn = document.getElementById('btn-next-round');
+
+      textEl.innerHTML = text;
+      overlay.style.display = 'block';
+
+      if (showNextBtn) {
+        nextBtn.style.display = 'inline-block';
+      } else {
+        nextBtn.style.display = 'none';
+        if (duration > 0) {
+          setTimeout(() => {
+            overlay.style.display = 'none';
+          }, duration);
+        }
+      }
+    }
+
+    // 難易度ラベル表示
+    const difficultyLabel = { easy: '🌸 弱い', normal: '🎴 普通', hard: '⚡ 強い' };
+
+    function showStartScreen() {
+      // ゲーム中に難易度変更ボタンを押した場合はオーバーレイを消す
+      document.getElementById('message-overlay').style.display = 'none';
+      document.getElementById('start-screen').style.display = 'flex';
+    }
+
+    // ページ読み込み完了時にゲームを初期化
+    document.addEventListener('DOMContentLoaded', () => {
+      // 難易度選択ボタン
+      document.querySelectorAll('.difficulty-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          gameState.cpuLevel = btn.dataset.level;
+          document.getElementById('start-screen').style.display = 'none';
+          // 難易度ラベルをスコアボードに表示
+          document.getElementById('cpu-level-label').textContent = difficultyLabel[gameState.cpuLevel];
+          initMatch();
+        });
+      });
+
+      // 「次の局へ進む」ボタンのイベントリスナ
+      document.getElementById('btn-next-round').addEventListener('click', () => {
+        gameState.round++;
+        initRound();
+      });
+
+      // 最初はスタート画面を表示（initMatchはボタン選択後に呼ぶ）
+    });
+
+  </script>
+</body>
+</html>
